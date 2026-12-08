@@ -73,7 +73,7 @@ def map_urls(text: str, base: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def fetch(url: str, limit: int = MAX_FILE_BYTES) -> tuple[str, str]:
+def _fetch_once(url: str, limit: int) -> tuple[str, str]:
     req = urllib.request.Request(url, headers={
         "User-Agent": UA, "Accept": "text/html,application/javascript,text/javascript,application/json,text/plain,*/*;q=0.2",
         "Accept-Encoding": "identity",
@@ -87,6 +87,26 @@ def fetch(url: str, limit: int = MAX_FILE_BYTES) -> tuple[str, str]:
             raise ValueError("response too large")
         final = response.geturl()
         return final, raw.decode("utf-8", "replace")
+
+
+def fetch(url: str, limit: int = MAX_FILE_BYTES) -> tuple[str, str]:
+    last_error = None
+    for attempt in range(3):
+        try:
+            return _fetch_once(url, limit)
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                raise
+            time.sleep(1 + attempt * 2)
+        except ValueError:
+            raise
+        except Exception as exc:
+            last_error = exc
+            if attempt == 2:
+                raise
+            time.sleep(1 + attempt * 2)
+    raise last_error  # type: ignore[misc]
 
 
 def public_anon_jwt(key: str) -> bool:
@@ -226,6 +246,7 @@ def main() -> int:
     ap.add_argument("--shard", type=int, required=True)
     ap.add_argument("--limit", type=int, default=SITES_PER_SHARD)
     ap.add_argument("--discovery-only", action="store_true")
+    ap.add_argument("--deadline", type=int, default=1500)
     args = ap.parse_args()
     limit = max(1, min(args.limit, SITES_PER_SHARD))
     sites = load_targets(args.shard, limit)
@@ -233,8 +254,12 @@ def main() -> int:
     if args.discovery_only:
         return 0
 
-    summary = {"sites": 0, "js_files": 0, "bytes": 0, "candidates": 0, "accepted": 0, "errors": 0}
+    started = time.monotonic()
+    summary = {"sites": 0, "js_files": 0, "bytes": 0, "candidates": 0, "accepted": 0, "errors": 0, "deadline_hit": False}
     for site in sites:
+        if time.monotonic() - started >= args.deadline:
+            summary["deadline_hit"] = True
+            break
         result = scan_site(site)
         summary["sites"] += 1
         for field in ("js_files", "bytes", "errors"):
