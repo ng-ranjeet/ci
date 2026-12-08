@@ -7,19 +7,51 @@ concurrency:
   group: kh-vibe-pilot
   cancel-in-progress: false
 jobs:
-  scan:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      max-parallel: 12
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    timeout-minutes: 20
+    outputs:
+      shards: ${{ steps.seed.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
-      - name: Scan assigned builder page
+      - name: Restore index cache
+        uses: actions/cache@v4
+        with:
+          path: vibe_cache
+          key: vibe-index-${{ github.run_id }}
+          restore-keys: |
+            vibe-index-
+      - id: seed
+        name: Seed unseen targets
+        env:
+          KH_VIBE_TARGET: "400"
+          KH_VIBE_MIN_TARGETS: "200"
+        run: python3 vibe_seed_ci.py --target "$KH_VIBE_TARGET" --min-targets "$KH_VIBE_MIN_TARGETS" --batch "${{ github.run_number }}" --github-output "$GITHUB_OUTPUT"
+      - name: Keep target list
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibe-targets
+          path: vibe_targets.json
+          retention-days: 3
+  scan:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: ${{ fromJSON(needs.build.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get target list
+        uses: actions/download-artifact@v4
+        with:
+          name: vibe-targets
+          path: .
+      - name: Scan assigned vibe shard
         env:
           KH_API_URL: https://evilvm.tailad979d.ts.net
           KH_API_TOKEN: ${{ secrets.KH_API_TOKEN }}
           KH_SHARD: ${{ matrix.shard }}
-        run: python3 vibe_worker.py --shard "$KH_SHARD"
+        run: python3 vibe_worker.py --shard "$KH_SHARD" --deadline 1500
