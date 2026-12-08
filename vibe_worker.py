@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -88,6 +89,15 @@ def fetch(url: str, limit: int = MAX_FILE_BYTES) -> tuple[str, str]:
         return final, raw.decode("utf-8", "replace")
 
 
+def public_anon_jwt(key: str) -> bool:
+    try:
+        payload = key.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        return json.loads(base64.urlsafe_b64decode(payload)).get("role") == "anon"
+    except Exception:
+        return False
+
+
 def findings_from_text(text: str, url: str) -> list[dict]:
     parsed = urllib.parse.urlparse(url)
     ex = extract.Extractor()
@@ -95,6 +105,8 @@ def findings_from_text(text: str, url: str) -> list[dict]:
     out = []
     for row in ex.rows:
         key = row.get("key") or ""
+        if (row.get("secret_type") == "jwt" and public_anon_jwt(key)) or not key:
+            continue
         out.append({
             "key": key,
             "secret_type": row.get("secret_type") or "unknown",
