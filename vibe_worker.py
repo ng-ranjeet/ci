@@ -16,7 +16,7 @@ from pathlib import Path
 
 import extract
 
-BUILDERS = ["lovable.app", "bolt.host", "base44.app", "replit.app", "v0.dev"]
+BUILDERS = ["lovable.app", "base44.app", "replit.app"]
 SHARDS_PER_BUILDER = 4
 SITES_PER_SHARD = 50
 MAX_JS_FILES = 10
@@ -31,7 +31,7 @@ MAP_RE = re.compile(r"//[#@]\s*sourceMappingURL=([^\s]+)")
 
 def assignment(shard: int) -> tuple[str, int]:
     if shard < 0 or shard >= len(BUILDERS) * SHARDS_PER_BUILDER:
-        raise ValueError("shard must be 0..19")
+        raise ValueError("shard must be 0..11")
     return BUILDERS[shard // SHARDS_PER_BUILDER], shard % SHARDS_PER_BUILDER
 
 
@@ -197,6 +197,18 @@ def scan_site(url: str) -> dict:
     return result
 
 
+def read_targets(path: Path, shard: int, limit: int) -> list[str]:
+    data = json.loads(path.read_text())
+    return (data.get(str(shard)) or [])[:limit]
+
+
+def load_targets(shard: int, limit: int) -> list[str]:
+    path = Path(__file__).with_name("vibe_targets.json")
+    if path.is_file():
+        return read_targets(path, shard, limit)
+    return discover(shard, limit)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--shard", type=int, required=True)
@@ -204,7 +216,7 @@ def main() -> int:
     ap.add_argument("--discovery-only", action="store_true")
     args = ap.parse_args()
     limit = max(1, min(args.limit, SITES_PER_SHARD))
-    sites = discover(args.shard, limit)
+    sites = load_targets(args.shard, limit)
     print(json.dumps({"shard": args.shard, "assignment": assignment(args.shard), "discovered": len(sites)}), flush=True)
     if args.discovery_only:
         return 0
