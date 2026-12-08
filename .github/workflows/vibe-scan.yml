@@ -1,0 +1,25 @@
+name: Vibe JS Pilot
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kh-vibe-pilot
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan assigned builder page
+        env:
+          KH_API_URL: https://evilvm.tailad979d.ts.net
+          KH_API_TOKEN: ${{ secrets.KH_API_TOKEN }}
+          KH_SHARD: ${{ matrix.shard }}
+        run: python3 vibe_worker.py --shard "$KH_SHARD"
